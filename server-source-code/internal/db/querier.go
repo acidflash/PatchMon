@@ -108,6 +108,8 @@ type Querier interface {
 	// the operator re-enables docker. If the agent was already streaming docker
 	// data (docker_enabled stays true) the hash is left alone.
 	ClearHostDockerHashOnEnable(ctx context.Context, arg ClearHostDockerHashOnEnableParams) error
+	// Undo a request whose reboot_host message could not be delivered, so it can be retried.
+	ClearPatchRunRebootRequested(ctx context.Context, id string) error
 	ClearScheduledAt(ctx context.Context, id string) error
 	ClearUserOidcLink(ctx context.Context, id string) error
 	ConsumeTfaBackupCode(ctx context.Context, arg ConsumeTfaBackupCodeParams) (int64, error)
@@ -380,6 +382,7 @@ type Querier interface {
 	GetLatestCompletedScansByProfile(ctx context.Context, profileID string) ([]GetLatestCompletedScansByProfileRow, error)
 	GetLatestComplianceScanByHost(ctx context.Context, hostID string) (GetLatestComplianceScanByHostRow, error)
 	GetLatestComplianceScanByHostAndType(ctx context.Context, arg GetLatestComplianceScanByHostAndTypeParams) (GetLatestComplianceScanByHostAndTypeRow, error)
+	GetLatestRebootRequiredRunForHost(ctx context.Context, hostID string) (string, error)
 	GetLatestSystemStatistics(ctx context.Context) (GetLatestSystemStatisticsRow, error)
 	GetNavigationStats(ctx context.Context) (GetNavigationStatsRow, error)
 	// Networks
@@ -567,6 +570,10 @@ type Querier interface {
 	// Same status guard as UpdatePatchRunCancelled.
 	MarkPatchRunCancelledByUser(ctx context.Context, arg MarkPatchRunCancelledByUserParams) (int64, error)
 	MarkPatchRunDispatched(ctx context.Context, id string) (int64, error)
+	// The guard makes a reboot request one-shot per run: a double click or a
+	// replayed agent report must not send a second reboot to the host. A request
+	// older than 10 minutes that did not clear the host's reboot flag may be retried.
+	MarkPatchRunRebootRequested(ctx context.Context, arg MarkPatchRunRebootRequestedParams) (int64, error)
 	MarkPatchRunsAgentDisconnected(ctx context.Context, arg MarkPatchRunsAgentDisconnectedParams) (int64, error)
 	// Stall sweep. The predicate is deliberately "no activity since", NOT "started
 	// before": every progress chunk the agent streams bumps updated_at (see

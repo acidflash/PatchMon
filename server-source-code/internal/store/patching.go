@@ -497,6 +497,8 @@ type CreateRunOpts struct {
 	Items                 []NewPatchRunItem
 	WindowsIncludeUpdates *bool
 	WindowsIncludeApps    *bool
+	// AutoReboot asks the server to reboot the host when the run ends needing a restart.
+	AutoReboot bool
 }
 
 // ErrHostHasActivePatchRun is returned when a host already has a queued,
@@ -621,7 +623,9 @@ func newCreatePatchRunParams(id, hostID, jobID, patchType string, packageName *s
 	var validationRunID *string
 	var approvedByUserID *string
 	var includeUpdates, includeApps *bool
+	autoReboot := false
 	if opts != nil {
+		autoReboot = opts.AutoReboot
 		validationRunID = opts.ValidationRunID
 		approvedByUserID = opts.ApprovedByUserID
 		includeUpdates = opts.WindowsIncludeUpdates
@@ -646,6 +650,7 @@ func newCreatePatchRunParams(id, hostID, jobID, patchType string, packageName *s
 		ApprovedByUserID:      approvedByUserID,
 		WindowsIncludeUpdates: includeUpdates,
 		WindowsIncludeApps:    includeApps,
+		AutoReboot:            autoReboot,
 	}, nil
 }
 
@@ -1437,7 +1442,7 @@ func (s *PatchPoliciesStore) GetByID(ctx context.Context, id string) (*db.PatchP
 }
 
 // Create creates a new patch policy.
-func (s *PatchPoliciesStore) Create(ctx context.Context, name, description, patchDelayType string, delayMinutes *int32, fixedTimeUtc, timezone *string) (string, error) {
+func (s *PatchPoliciesStore) Create(ctx context.Context, name, description, patchDelayType string, delayMinutes *int32, fixedTimeUtc, timezone *string, autoReboot bool) (string, error) {
 	d := s.db.DB(ctx)
 	id := uuid.New().String()
 	var desc *string
@@ -1452,12 +1457,13 @@ func (s *PatchPoliciesStore) Create(ctx context.Context, name, description, patc
 		DelayMinutes:   delayMinutes,
 		FixedTimeUtc:   fixedTimeUtc,
 		Timezone:       timezone,
+		AutoReboot:     autoReboot,
 	})
 	return id, err
 }
 
 // Update updates a patch policy.
-func (s *PatchPoliciesStore) Update(ctx context.Context, id, name, description, patchDelayType string, delayMinutes *int32, fixedTimeUtc, timezone *string) error {
+func (s *PatchPoliciesStore) Update(ctx context.Context, id, name, description, patchDelayType string, delayMinutes *int32, fixedTimeUtc, timezone *string, autoReboot bool) error {
 	d := s.db.DB(ctx)
 	var desc *string
 	if description != "" {
@@ -1471,6 +1477,7 @@ func (s *PatchPoliciesStore) Update(ctx context.Context, id, name, description, 
 		DelayMinutes:   delayMinutes,
 		FixedTimeUtc:   fixedTimeUtc,
 		Timezone:       timezone,
+		AutoReboot:     autoReboot,
 	})
 }
 

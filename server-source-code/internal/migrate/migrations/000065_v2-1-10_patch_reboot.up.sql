@@ -1,0 +1,4 @@
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS auto_reboot BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS reboot_requested_at TIMESTAMP(3);
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS reboot_requested_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE patch_policies ADD COLUMN IF NOT EXISTS auto_reboot BOOLEAN NOT NULL DEFAULT false;

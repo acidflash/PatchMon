@@ -1356,6 +1356,7 @@ function PoliciesTab() {
 		patch_delay_type: "immediate",
 		delay_minutes: 60,
 		fixed_time_utc: "03:00",
+		auto_reboot: false,
 	});
 	const [expandedPolicyId, setExpandedPolicyId] = useState(null);
 
@@ -1416,6 +1417,7 @@ function PoliciesTab() {
 			patch_delay_type: "immediate",
 			delay_minutes: 60,
 			fixed_time_utc: "03:00",
+			auto_reboot: false,
 		});
 
 	const openCreate = () => {
@@ -1432,6 +1434,7 @@ function PoliciesTab() {
 			patch_delay_type: policy.patch_delay_type || "immediate",
 			delay_minutes: policy.delay_minutes ?? 60,
 			fixed_time_utc: policy.fixed_time_utc || "03:00",
+			auto_reboot: !!policy.auto_reboot,
 		});
 		setShowModal(true);
 	};
@@ -1446,6 +1449,7 @@ function PoliciesTab() {
 				form.patch_delay_type === "delayed" ? Number(form.delay_minutes) : null,
 			fixed_time_utc:
 				form.patch_delay_type === "fixed_time" ? form.fixed_time_utc : null,
+			auto_reboot: !!form.auto_reboot,
 		};
 		if (editingPolicy) {
 			updateMutation.mutate({ id: editingPolicy.id, data: payload });
@@ -1457,13 +1461,14 @@ function PoliciesTab() {
 	const formatSchedule = (policy) => {
 		const label =
 			delay_type_labels[policy.patch_delay_type] || policy.patch_delay_type;
+		const reboot = policy.auto_reboot ? " · auto reboot" : "";
 		if (policy.patch_delay_type === "delayed" && policy.delay_minutes != null) {
-			return `${label} (${policy.delay_minutes} min)`;
+			return `${label} (${policy.delay_minutes} min)${reboot}`;
 		}
 		if (policy.patch_delay_type === "fixed_time" && policy.fixed_time_utc) {
-			return `${label} at ${policy.fixed_time_utc} (${orgTimezone})`;
+			return `${label} at ${policy.fixed_time_utc} (${orgTimezone})${reboot}`;
 		}
-		return label;
+		return `${label}${reboot}`;
 	};
 
 	return (
@@ -1726,6 +1731,22 @@ function PoliciesTab() {
 										</p>
 									</div>
 								)}
+								<label className="flex items-start gap-2 text-sm text-secondary-700 dark:text-secondary-300">
+									<input
+										type="checkbox"
+										checked={!!form.auto_reboot}
+										onChange={(e) =>
+											setForm((f) => ({ ...f, auto_reboot: e.target.checked }))
+										}
+										className="mt-0.5 rounded border-secondary-300 dark:border-secondary-600"
+									/>
+									<span>
+										Reboot automatically when a run needs a restart
+										<span className="block text-xs text-secondary-500 dark:text-secondary-400">
+											The host restarts about a minute after the run finishes.
+										</span>
+									</span>
+								</label>
 								<div className="flex justify-end gap-2 pt-2">
 									<button
 										type="button"

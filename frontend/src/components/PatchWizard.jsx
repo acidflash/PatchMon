@@ -282,6 +282,7 @@ export default function PatchWizard({
 	// matches the existing behaviour of Queue & patch.
 	const [approvalDecision, setApprovalDecision] = useState("approve_now");
 	const [windowsScope, setWindowsScope] = useState(DEFAULT_WINDOWS_SCOPE);
+	const [autoReboot, setAutoReboot] = useState(false);
 
 	// --- Host discovery (only used when !lockHosts) ---
 	// Fetch hosts for each package in parallel when we need to discover them.
@@ -437,6 +438,7 @@ export default function PatchWizard({
 		setPolicyOverrides({});
 		setApprovalDecision("approve_now");
 		setWindowsScope(DEFAULT_WINDOWS_SCOPE);
+		setAutoReboot(false);
 		setSubmitResultByTarget({});
 		setSubmitMode(null);
 		hasReported.current = false;
@@ -1005,6 +1007,7 @@ export default function PatchWizard({
 
 		// One target, one request. Throws on failure so the caller records the
 		// target as failed and carries on with the rest of the batch.
+		const rebootBody = autoReboot ? { auto_reboot: true } : {};
 		const submitTarget = async (target) => {
 			if (userChoseSubmit) {
 				// Reuse an existing pending validation run when we have one —
@@ -1025,7 +1028,11 @@ export default function PatchWizard({
 					patchType,
 					null,
 					isPatchAll ? null : packagesForTarget(target),
-					{ pending_approval: true, ...windowsScopeBody(target) },
+					{
+						pending_approval: true,
+						...rebootBody,
+						...windowsScopeBody(target),
+					},
 				);
 				if (!response?.patch_run_id) {
 					throw new Error("The server did not return a run for this host");
@@ -1039,8 +1046,10 @@ export default function PatchWizard({
 			// policy ID) is silently ignored. Only send the override on the
 			// wire when it actually does something — sending "default" was a
 			// no-op but looked like an instruction.
-			const overrideBody =
-				override === "immediate" ? { schedule_override: "immediate" } : {};
+			const overrideBody = {
+				...(override === "immediate" ? { schedule_override: "immediate" } : {}),
+				...rebootBody,
+			};
 
 			let response;
 			if (isApprove) {
@@ -2113,6 +2122,22 @@ export default function PatchWizard({
 									</div>
 								);
 							})}
+							<label className="flex items-start gap-2 text-sm text-secondary-700 dark:text-secondary-300">
+								<input
+									type="checkbox"
+									checked={autoReboot}
+									onChange={(e) => setAutoReboot(e.target.checked)}
+									className="mt-0.5 rounded border-secondary-300 dark:border-secondary-600"
+								/>
+								<span>
+									Reboot automatically if a host needs a restart
+									<span className="block text-xs text-secondary-500 dark:text-secondary-400">
+										Hosts restart about a minute after their run finishes. Hosts
+										whose policy enables auto reboot restart regardless, and so
+										do approved runs whose requester enabled it.
+									</span>
+								</span>
+							</label>
 						</div>
 					)}
 

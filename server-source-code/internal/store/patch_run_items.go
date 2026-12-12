@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/PatchMon/PatchMon/server-source-code/internal/db"
+	"github.com/jackc/pgx/v5"
 )
 
 // Patch run item kinds.
@@ -388,4 +389,28 @@ func (s *PatchRunsStore) PackageIDsByName(ctx context.Context, names []string) (
 		out[r.Name] = r.ID
 	}
 	return out, nil
+}
+
+// MarkRebootRequested records a reboot request on a run. It returns false when
+// one was already recorded, so a run reboots its host at most once.
+func (s *PatchRunsStore) MarkRebootRequested(ctx context.Context, runID string, userID *string) (bool, error) {
+	d := s.db.DB(ctx)
+	n, err := d.Queries.MarkPatchRunRebootRequested(ctx, db.MarkPatchRunRebootRequestedParams{ID: runID, RebootRequestedByUserID: userID})
+	return n > 0, err
+}
+
+// ClearRebootRequested undoes a reboot request that could not be delivered to the agent.
+func (s *PatchRunsStore) ClearRebootRequested(ctx context.Context, runID string) error {
+	d := s.db.DB(ctx)
+	return d.Queries.ClearPatchRunRebootRequested(ctx, runID)
+}
+
+// LatestRebootRequiredRunID returns the host's most recent real run that left it needing a restart, or "" if none.
+func (s *PatchRunsStore) LatestRebootRequiredRunID(ctx context.Context, hostID string) (string, error) {
+	d := s.db.DB(ctx)
+	id, err := d.Queries.GetLatestRebootRequiredRunForHost(ctx, hostID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
 }

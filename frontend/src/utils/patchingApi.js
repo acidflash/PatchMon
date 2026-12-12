@@ -146,6 +146,7 @@ export const patchingAPI = {
 					: {}),
 				...(opts.dry_run ? { dry_run: true } : {}),
 				...(opts.pending_approval ? { pending_approval: true } : {}),
+				...(opts.auto_reboot ? { auto_reboot: true } : {}),
 				...(opts.schedule_override
 					? { schedule_override: opts.schedule_override }
 					: {}),
@@ -165,12 +166,17 @@ export const patchingAPI = {
 				...(opts.schedule_override
 					? { schedule_override: opts.schedule_override }
 					: {}),
+				...(opts.auto_reboot ? { auto_reboot: true } : {}),
 			})
 			.then((res) => res.data),
 	retryValidation: (id) =>
 		api.post(`/patching/runs/${id}/retry-validation`).then((res) => res.data),
 	stopRun: (id) =>
 		api.post(`/patching/runs/${id}/stop`).then((res) => res.data),
+	rebootRun: (id) =>
+		api.post(`/patching/runs/${id}/reboot`).then((res) => res.data),
+	rebootHost: (hostId) =>
+		api.post(`/patching/hosts/${hostId}/reboot`).then((res) => res.data),
 	deleteRun: (id) => api.delete(`/patching/runs/${id}`),
 	getPreviewRun: (host_id) =>
 		api

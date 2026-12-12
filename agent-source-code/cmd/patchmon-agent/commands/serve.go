@@ -504,10 +504,20 @@ func runServiceLoop(stopCh <-chan struct{}) error {
 			case "docker_image_check":
 				logger.Info("Running Docker image update check on server request...")
 				go triggerDockerImageCheck(ctx)
+			case "reboot_host":
+				go func(msg wsMsg) {
+					if err := rebootAfterPatchRuns(msg.patchRunID, msg.rebootDelay); err != nil {
+						logger.WithField("error", logutil.Sanitize(err.Error())).Warn("reboot_host failed")
+					}
+				}(m)
 			case "run_patch":
 				endPatchRun, ok := beginPatchRun()
 				if !ok {
-					go rejectPatchRun(m.patchRunID, msgAgentUpdating)
+					reason := msgAgentUpdating
+					if hostRebootPending() {
+						reason = msgHostRebooting
+					}
+					go rejectPatchRun(m.patchRunID, reason)
 					break
 				}
 				go func(msg wsMsg) {
@@ -1431,7 +1441,9 @@ type wsMsg struct {
 	dryRun          bool
 	windowsPatch    packages.WindowsPatchRequest
 	patchParseError string
-	sshProxyData    string // SSH input data
+	// reboot_host fields
+	rebootDelay  time.Duration
+	sshProxyData string // SSH input data
 	// RDP proxy fields
 	rdpProxySessionID string // Unique session ID for RDP proxy
 	rdpProxyHost      string // RDP target host (default localhost)
@@ -1936,6 +1948,7 @@ func connectOnce(out chan<- wsMsg, backoff *time.Duration) (connected bool, err 
 			Data       string `json:"data"`        // SSH input data
 			// run_patch fields
 			PatchRunID     string                        `json:"patch_run_id"`
+			DelaySeconds   int                           `json:"delay_seconds"` // For reboot_host
 			PatchType      string                        `json:"patch_type"`
 			PackageName    string                        `json:"package_name"`
 			PackageNames   []string                      `json:"package_names"`
@@ -1968,6 +1981,14 @@ func connectOnce(out chan<- wsMsg, backoff *time.Duration) (connected bool, err 
 		case "docker_image_check":
 			logger.Info("docker_image_check received")
 			dispatchWSMessage(out, wsMsg{kind: "docker_image_check"})
+		case "reboot_host":
+			delay := payload.DelaySeconds
+			if delay < 0 || delay > maxRebootDelaySeconds {
+				logger.WithField("delay_seconds", delay).Warn("reboot_host delay out of range, using default")
+				delay = defaultRebootDelaySeconds
+			}
+			logger.WithField("patch_run_id", logutil.Sanitize(payload.PatchRunID)).Info("reboot_host received")
+			dispatchWSMessage(out, wsMsg{kind: "reboot_host", patchRunID: payload.PatchRunID, rebootDelay: time.Duration(delay) * time.Second})
 		case "run_patch":
 			if payload.PatchRunID == "" {
 				logger.Warn("run_patch missing patch_run_id")
@@ -2962,10 +2983,16 @@ func runPatch(patchRunID, patchType string, packageNames []string, dryRun bool) 
 		return stepErr
 	default:
 		stage := "completed"
+		var reboot *bool
 		if dryRun {
 			stage = "dry_run_completed"
+		} else {
+			// Tell the server whether this run left the host needing a restart,
+			// so it can flag the host and honour the run's auto reboot.
+			required, _ := system.New(logger).CheckRebootRequired()
+			reboot = &required
 		}
-		if err := httpClient.SendPatchOutput(finalCtx, patchRunID, stage, fullOutput.String(), ""); err != nil {
+		if err := httpClient.SendPatchFinal(finalCtx, patchRunID, stage, fullOutput.String(), "", reboot); err != nil {
 			logger.WithError(err).Warn("Failed to send patch output to server")
 			return err
 		}

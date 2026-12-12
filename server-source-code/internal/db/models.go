@@ -490,6 +490,7 @@ type PatchPolicy struct {
 	Timezone       *string          `json:"timezone"`
 	CreatedAt      pgtype.Timestamp `json:"created_at"`
 	UpdatedAt      pgtype.Timestamp `json:"updated_at"`
+	AutoReboot     bool             `json:"auto_reboot"`
 }
 
 type PatchPolicyAssignment struct {
@@ -510,31 +511,34 @@ type PatchPolicyExclusion struct {
 }
 
 type PatchRun struct {
-	ID                    string           `json:"id"`
-	HostID                string           `json:"host_id"`
-	JobID                 string           `json:"job_id"`
-	PatchType             string           `json:"patch_type"`
-	PackageName           *string          `json:"package_name"`
-	PackageNames          []byte           `json:"package_names"`
-	Status                string           `json:"status"`
-	ShellOutput           string           `json:"shell_output"`
-	ErrorMessage          *string          `json:"error_message"`
-	StartedAt             pgtype.Timestamp `json:"started_at"`
-	CompletedAt           pgtype.Timestamp `json:"completed_at"`
-	ScheduledAt           pgtype.Timestamp `json:"scheduled_at"`
-	TriggeredByUserID     *string          `json:"triggered_by_user_id"`
-	ApprovedByUserID      *string          `json:"approved_by_user_id"`
-	DryRun                bool             `json:"dry_run"`
-	PackagesAffected      []byte           `json:"packages_affected"`
-	PolicyID              *string          `json:"policy_id"`
-	PolicyName            *string          `json:"policy_name"`
-	PolicySnapshot        []byte           `json:"policy_snapshot"`
-	ValidationRunID       *string          `json:"validation_run_id"`
-	CreatedAt             pgtype.Timestamp `json:"created_at"`
-	UpdatedAt             pgtype.Timestamp `json:"updated_at"`
-	RebootRequired        *bool            `json:"reboot_required"`
-	WindowsIncludeUpdates *bool            `json:"windows_include_updates"`
-	WindowsIncludeApps    *bool            `json:"windows_include_apps"`
+	ID                      string           `json:"id"`
+	HostID                  string           `json:"host_id"`
+	JobID                   string           `json:"job_id"`
+	PatchType               string           `json:"patch_type"`
+	PackageName             *string          `json:"package_name"`
+	PackageNames            []byte           `json:"package_names"`
+	Status                  string           `json:"status"`
+	ShellOutput             string           `json:"shell_output"`
+	ErrorMessage            *string          `json:"error_message"`
+	StartedAt               pgtype.Timestamp `json:"started_at"`
+	CompletedAt             pgtype.Timestamp `json:"completed_at"`
+	ScheduledAt             pgtype.Timestamp `json:"scheduled_at"`
+	TriggeredByUserID       *string          `json:"triggered_by_user_id"`
+	ApprovedByUserID        *string          `json:"approved_by_user_id"`
+	DryRun                  bool             `json:"dry_run"`
+	PackagesAffected        []byte           `json:"packages_affected"`
+	PolicyID                *string          `json:"policy_id"`
+	PolicyName              *string          `json:"policy_name"`
+	PolicySnapshot          []byte           `json:"policy_snapshot"`
+	ValidationRunID         *string          `json:"validation_run_id"`
+	CreatedAt               pgtype.Timestamp `json:"created_at"`
+	UpdatedAt               pgtype.Timestamp `json:"updated_at"`
+	RebootRequired          *bool            `json:"reboot_required"`
+	WindowsIncludeUpdates   *bool            `json:"windows_include_updates"`
+	WindowsIncludeApps      *bool            `json:"windows_include_apps"`
+	AutoReboot              bool             `json:"auto_reboot"`
+	RebootRequestedAt       pgtype.Timestamp `json:"reboot_requested_at"`
+	RebootRequestedByUserID *string          `json:"reboot_requested_by_user_id"`
 }
 
 type PatchRunItem struct {

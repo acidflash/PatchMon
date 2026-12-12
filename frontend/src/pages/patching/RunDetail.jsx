@@ -22,8 +22,10 @@ import {
 	PackageNameList,
 } from "../../components/PackageListDisplay";
 import { PatchRunStatusBadge } from "../../components/PatchRunStatusBadge";
+import RebootHostButton from "../../components/patching/RebootHostButton";
 import RunItemsCard from "../../components/patching/RunItemsCard";
 import ModalPortal from "../../components/ui/ModalPortal";
+import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../contexts/ToastContext";
 import { formatDate } from "../../utils/api";
 import { buildRunStreamURL, patchingAPI } from "../../utils/patchingApi";
@@ -109,6 +111,7 @@ const RunDetail = () => {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const toast = useToast();
+	const { canManagePatching } = useAuth();
 	const [approvingId, setApprovingId] = useState(null);
 	const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
 	const [stopError, setStopError] = useState(null);
@@ -664,6 +667,16 @@ const RunDetail = () => {
 								</SummaryRow>
 							)}
 
+							{run.auto_reboot && (
+								<SummaryRow label="Reboot" icon={RotateCcw}>
+									<p className="text-sm text-secondary-700 dark:text-secondary-300">
+										{run.dry_run
+											? "The approved run reboots the host automatically if it needs a restart"
+											: "Reboots the host automatically if it needs a restart"}
+									</p>
+								</SummaryRow>
+							)}
+
 							{/* Packages affected: belongs with the rest of the run
 							    metadata. Scrollable when the dependency list is long
 							    so the sidebar stays bounded. */}
@@ -775,9 +788,27 @@ const RunDetail = () => {
 					{run.reboot_required === true && (
 						<div className="rounded-lg bg-warning-50 dark:bg-warning-900/30 border border-warning-200 dark:border-warning-600 p-4 flex items-start gap-3">
 							<RotateCcw className="h-5 w-5 text-warning-600 dark:text-warning-400 mt-0.5 flex-shrink-0" />
-							<p className="text-sm font-medium text-warning-800 dark:text-warning-200">
-								{RESTART_REQUIRED_BANNER}
-							</p>
+							<div className="flex-1 min-w-0">
+								<p className="text-sm font-medium text-warning-800 dark:text-warning-200">
+									{run.host_needs_reboot
+										? RESTART_REQUIRED_BANNER
+										: "The host has restarted since this run."}
+								</p>
+								{run.reboot_requested_at && (
+									<p className="text-xs text-warning-700 dark:text-warning-300 mt-0.5">
+										Reboot requested{" "}
+										{new Date(run.reboot_requested_at).toLocaleString()}
+										{run.auto_reboot ? " (automatic)" : ""}
+									</p>
+								)}
+							</div>
+							{run.host_needs_reboot && canManagePatching() && (
+								<RebootHostButton
+									hostName={hostName}
+									request={() => patchingAPI.rebootRun(run.id)}
+									requestedAt={run.reboot_requested_at}
+								/>
+							)}
 						</div>
 					)}
 

@@ -748,7 +748,8 @@ CREATE TABLE IF NOT EXISTS patch_policies (
     fixed_time_utc TEXT,
     timezone TEXT,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP(3) NOT NULL
+    updated_at TIMESTAMP(3) NOT NULL,
+    auto_reboot BOOLEAN NOT NULL DEFAULT false
 );
 
 -- patch_policy_assignments
@@ -796,7 +797,10 @@ CREATE TABLE IF NOT EXISTS patch_runs (
     updated_at TIMESTAMP(3) NOT NULL,
     reboot_required BOOLEAN,
     windows_include_updates BOOLEAN,
-    windows_include_apps BOOLEAN
+    windows_include_apps BOOLEAN,
+    auto_reboot BOOLEAN NOT NULL DEFAULT false,
+    reboot_requested_at TIMESTAMP(3),
+    reboot_requested_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS patch_runs_one_active_per_host

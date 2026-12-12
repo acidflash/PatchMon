@@ -57,6 +57,7 @@ import InlineMultiGroupEdit from "../components/InlineMultiGroupEdit";
 import { PackageListDisplay } from "../components/PackageListDisplay";
 import { PatchRunStatusBadge } from "../components/PatchRunStatusBadge";
 import PatchWizard from "../components/PatchWizard";
+import RebootHostButton from "../components/patching/RebootHostButton";
 import RdpViewer from "../components/RdpViewer";
 import SshTerminal from "../components/SshTerminal";
 import TierBadge from "../components/TierBadge";
@@ -131,7 +132,8 @@ const HostDetail = () => {
 	const location = useLocation();
 	const queryClient = useQueryClient();
 	const toast = useToast();
-	const { canManageHosts, canUseRemoteAccess, hasModule } = useAuth();
+	const { canManageHosts, canManagePatching, canUseRemoteAccess, hasModule } =
+		useAuth();
 	const [showCredentialsModal, setShowCredentialsModal] = useState(false);
 
 	// Get plaintext API key from navigation state (only available immediately after host creation)
@@ -1968,6 +1970,16 @@ const HostDetail = () => {
 							<span className="hidden sm:inline">Fetch Report</span>
 							<span className="sm:hidden">Fetch</span>
 						</button>
+						{host.needs_reboot &&
+							canManagePatching() &&
+							hasModule("patching") && (
+								<RebootHostButton
+									hostName={host.friendly_name}
+									request={() => patchingAPI.rebootHost(host.id)}
+									disabled={!wsStatus?.connected}
+									disabledReason="Agent is not connected"
+								/>
+							)}
 						{canManageHosts() && (
 							<button
 								type="button"

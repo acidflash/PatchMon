@@ -64,6 +64,9 @@ type PatchingHandler struct {
 	// call-sites don't need to thread these values immediately.
 	hub      *patchstream.Hub
 	registry *agentregistry.Registry
+
+	// audit records user-requested host reboots; optional.
+	audit *store.AuditLogsStore
 }
 
 // NewPatchingHandler creates a new patching handler.
@@ -422,6 +425,14 @@ func (h *PatchingHandler) recordRunRebootRequired(ctx context.Context, host *mod
 	if err := h.hosts.SetPatchRebootPending(ctx, host.ID, patchRestartReason); err != nil {
 		h.log.Error("patching: failed to set host reboot status", "host_id", host.ID, "error", err)
 	}
+	autoRebooted := false
+	if run.AutoReboot {
+		if err := h.requestHostReboot(ctx, host, run.ID, nil); err != nil {
+			h.log.Warn("patching: automatic reboot after patch run not sent", "patch_run_id", run.ID, "host_id", host.ID, "error", err)
+		} else {
+			autoRebooted = true
+		}
+	}
 	if h.notify == nil {
 		return
 	}
@@ -437,15 +448,27 @@ func (h *PatchingHandler) recordRunRebootRequired(ctx context.Context, host *mod
 		Type:          "patch_reboot_required",
 		Severity:      "warning",
 		Title:         "Reboot Required - " + hostName,
-		Message:       "Host \"" + hostName + "\" needs a restart to finish a patch run.",
+		Message:       rebootNotificationMessage(hostName, run.AutoReboot, autoRebooted),
 		ReferenceType: "host",
 		ReferenceID:   host.ID,
 		Metadata: map[string]interface{}{
 			"host_id":      host.ID,
 			"host_name":    hostName,
 			"patch_run_id": run.ID,
+			"auto_reboot":  autoRebooted,
 		},
 	})
+}
+
+func rebootNotificationMessage(hostName string, autoReboot, sent bool) string {
+	msg := "Host \"" + hostName + "\" needs a restart to finish a patch run."
+	switch {
+	case sent:
+		msg += " An automatic reboot was requested."
+	case autoReboot:
+		msg += " The automatic reboot could not be sent; reboot the host manually."
+	}
+	return msg
 }
 
 // ServePatchItems handles POST /patching/runs/:id/items (agent-facing, API key auth).
@@ -696,6 +719,7 @@ func (h *PatchingHandler) ApproveRun(w http.ResponseWriter, r *http.Request) {
 	// Parse optional body for schedule_override.
 	var body struct {
 		ScheduleOverride string `json:"schedule_override"`
+		AutoReboot       bool   `json:"auto_reboot"`
 	}
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -790,6 +814,7 @@ func (h *PatchingHandler) ApproveRun(w http.ResponseWriter, r *http.Request) {
 			"delay_minutes":    policy.DelayMinutes,
 			"fixed_time_utc":   policy.FixedTimeUtc,
 			"timezone":         policy.Timezone,
+			"auto_reboot":      policy.AutoReboot,
 		}
 		if policy.PatchDelayType == "fixed_time" {
 			snap["schedule_timezone"] = schedMeta.Timezone
@@ -800,6 +825,12 @@ func (h *PatchingHandler) ApproveRun(w http.ResponseWriter, r *http.Request) {
 			"patch_delay_type": "immediate",
 		})
 	}
+
+	// The approved run reboots when the requester, the approver or the policy asked for it.
+	if approveOpts == nil {
+		approveOpts = &store.CreateRunOpts{}
+	}
+	approveOpts.AutoReboot = valRun.AutoReboot || body.AutoReboot || (policy != nil && policy.AutoReboot)
 
 	// Create the new patch run ID and job ID up-front so the task can reference it.
 	newRunID := uuid.New().String()
@@ -1074,6 +1105,8 @@ func (h *PatchingHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 		PendingApproval  bool          `json:"pending_approval"`
 		ScheduleOverride string        `json:"schedule_override"` // "immediate" to bypass policy delay
 		WindowsScope     *windowsScope `json:"windows_scope"`
+		// AutoReboot reboots the host when the run ends needing a restart.
+		AutoReboot bool `json:"auto_reboot"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		JSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
@@ -1207,6 +1240,7 @@ func (h *PatchingHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 			"delay_minutes":    policy.DelayMinutes,
 			"fixed_time_utc":   policy.FixedTimeUtc,
 			"timezone":         policy.Timezone,
+			"auto_reboot":      policy.AutoReboot,
 		}
 		if policy.PatchDelayType == "fixed_time" {
 			snap["schedule_timezone"] = schedMeta.Timezone
@@ -1224,12 +1258,13 @@ func (h *PatchingHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 	// which implies an in-flight dry-run), they're just waiting for an
 	// approver to call ApproveRun, which builds the real execution run
 	// (same code path the approve wizard already uses).
+	if createOpts == nil {
+		createOpts = &store.CreateRunOpts{}
+	}
 	if body.PendingApproval {
-		if createOpts == nil {
-			createOpts = &store.CreateRunOpts{}
-		}
 		createOpts.InitialStatus = "pending_approval"
 	}
+	createOpts.AutoReboot = body.AutoReboot || (policy != nil && policy.AutoReboot)
 	_, err := h.patchRuns.CreateRun(r.Context(), patchRunID, body.HostID, jobID, body.PatchType, pkgName, pkgNames, triggeredBy, body.DryRun, scheduledAt, policyID, policyNamePtr, policySnapshot, createOpts)
 	if errors.Is(err, store.ErrHostHasActivePatchRun) {
 		JSON(w, http.StatusConflict, map[string]string{"error": activePatchRunMessage})
@@ -1318,6 +1353,7 @@ func (h *PatchingHandler) ListPolicies(w http.ResponseWriter, r *http.Request) {
 			"delay_minutes":    p.DelayMinutes,
 			"fixed_time_utc":   p.FixedTimeUtc,
 			"timezone":         p.Timezone,
+			"auto_reboot":      p.AutoReboot,
 			"created_at":       pgTimeToISO(p.CreatedAt),
 			"updated_at":       pgTimeToISO(p.UpdatedAt),
 			"_count":           map[string]int{"assignments": len(assignments), "exclusions": len(exclusions)},
@@ -1372,6 +1408,7 @@ func (h *PatchingHandler) GetPolicy(w http.ResponseWriter, r *http.Request) {
 		"delay_minutes":    policy.DelayMinutes,
 		"fixed_time_utc":   policy.FixedTimeUtc,
 		"timezone":         policy.Timezone,
+		"auto_reboot":      policy.AutoReboot,
 		"created_at":       pgTimeToISO(policy.CreatedAt),
 		"updated_at":       pgTimeToISO(policy.UpdatedAt),
 		"assignments":      assignmentsResp,
@@ -1413,6 +1450,7 @@ func (h *PatchingHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {
 		PatchDelayType string  `json:"patch_delay_type"`
 		DelayMinutes   *int32  `json:"delay_minutes"`
 		FixedTimeUtc   *string `json:"fixed_time_utc"`
+		AutoReboot     bool    `json:"auto_reboot"`
 		// Timezone is accepted for backward compatibility with older clients
 		// but ignored — fixed-time scheduling now uses the org-resolved
 		// timezone. The DB column is persisted as NULL.
@@ -1434,7 +1472,7 @@ func (h *PatchingHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {
 			"policy_name", body.Name, "submitted_timezone", *body.Timezone)
 	}
 
-	id, err := h.patchPolicies.Create(r.Context(), body.Name, body.Description, body.PatchDelayType, body.DelayMinutes, body.FixedTimeUtc, nil)
+	id, err := h.patchPolicies.Create(r.Context(), body.Name, body.Description, body.PatchDelayType, body.DelayMinutes, body.FixedTimeUtc, nil, body.AutoReboot)
 	if err != nil {
 		h.log.Error("patching: create policy error", "error", err)
 		JSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to create policy"})
@@ -1449,6 +1487,7 @@ func (h *PatchingHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {
 		"delay_minutes":    body.DelayMinutes,
 		"fixed_time_utc":   body.FixedTimeUtc,
 		"timezone":         nil,
+		"auto_reboot":      body.AutoReboot,
 		"created_at":       time.Now().UTC().Format(time.RFC3339),
 		"updated_at":       time.Now().UTC().Format(time.RFC3339),
 	}
@@ -1472,6 +1511,7 @@ func (h *PatchingHandler) UpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		PatchDelayType string  `json:"patch_delay_type"`
 		DelayMinutes   *int32  `json:"delay_minutes"`
 		FixedTimeUtc   *string `json:"fixed_time_utc"`
+		AutoReboot     bool    `json:"auto_reboot"`
 		// Timezone is accepted for backward compatibility but ignored — see
 		// CreatePolicy. The DB column is overwritten with NULL on every
 		// update so the column eventually drains across the fleet.
@@ -1490,7 +1530,7 @@ func (h *PatchingHandler) UpdatePolicy(w http.ResponseWriter, r *http.Request) {
 			"policy_id", id, "submitted_timezone", *body.Timezone)
 	}
 
-	if err := h.patchPolicies.Update(r.Context(), id, body.Name, body.Description, body.PatchDelayType, body.DelayMinutes, body.FixedTimeUtc, nil); err != nil {
+	if err := h.patchPolicies.Update(r.Context(), id, body.Name, body.Description, body.PatchDelayType, body.DelayMinutes, body.FixedTimeUtc, nil, body.AutoReboot); err != nil {
 		h.log.Error("patching: update policy error", "error", err)
 		JSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to update policy"})
 		return
@@ -1504,6 +1544,7 @@ func (h *PatchingHandler) UpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		"delay_minutes":    body.DelayMinutes,
 		"fixed_time_utc":   body.FixedTimeUtc,
 		"timezone":         nil,
+		"auto_reboot":      body.AutoReboot,
 	}
 	if policy != nil {
 		resp["created_at"] = pgTimeToISO(policy.CreatedAt)
@@ -1693,6 +1734,9 @@ func patchRunToResponse(r *db.GetPatchRunByIDRow) map[string]interface{} {
 		"policy_id":             r.PolicyID,
 		"policy_name":           r.PolicyName,
 		"reboot_required":       r.RebootRequired,
+		"auto_reboot":           r.AutoReboot,
+		"reboot_requested_at":   pgTimeToISOPtr(r.RebootRequestedAt),
+		"host_needs_reboot":     r.HostNeedsReboot != nil && *r.HostNeedsReboot,
 		"windows_scope":         windowsScopeResponse(r.WindowsIncludeUpdates, r.WindowsIncludeApps),
 	}
 	if len(r.PolicySnapshot) > 0 {

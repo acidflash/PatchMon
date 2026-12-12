@@ -1,7 +1,7 @@
 -- patch_runs
 -- name: CreatePatchRun :exec
-INSERT INTO patch_runs (id, host_id, job_id, patch_type, package_name, package_names, status, shell_output, triggered_by_user_id, dry_run, scheduled_at, policy_id, policy_name, policy_snapshot, validation_run_id, approved_by_user_id, windows_include_updates, windows_include_apps, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW(), NOW());
+INSERT INTO patch_runs (id, host_id, job_id, patch_type, package_name, package_names, status, shell_output, triggered_by_user_id, dry_run, scheduled_at, policy_id, policy_name, policy_snapshot, validation_run_id, approved_by_user_id, windows_include_updates, windows_include_apps, auto_reboot, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NOW(), NOW());
 
 -- name: UpdatePatchRunValidated :exec
 -- Agent streams progress chunks during the run, then sends the final authoritative
@@ -25,6 +25,23 @@ UPDATE patch_runs SET scheduled_at = $2, updated_at = NOW() WHERE id = $1;
 -- name: SetPatchRunRebootRequired :exec
 UPDATE patch_runs SET reboot_required = $2, updated_at = NOW() WHERE id = $1;
 
+-- name: MarkPatchRunRebootRequested :execrows
+-- The guard makes a reboot request one-shot per run: a double click or a
+-- replayed agent report must not send a second reboot to the host. A request
+-- older than 10 minutes that did not clear the host's reboot flag may be retried.
+UPDATE patch_runs SET reboot_requested_at = NOW(), reboot_requested_by_user_id = $2, updated_at = NOW()
+WHERE id = $1 AND (reboot_requested_at IS NULL OR reboot_requested_at < NOW() - INTERVAL '10 minutes');
+
+-- name: ClearPatchRunRebootRequested :exec
+-- Undo a request whose reboot_host message could not be delivered, so it can be retried.
+UPDATE patch_runs SET reboot_requested_at = NULL, reboot_requested_by_user_id = NULL, updated_at = NOW() WHERE id = $1;
+
+-- name: GetLatestRebootRequiredRunForHost :one
+SELECT id FROM patch_runs
+WHERE host_id = $1 AND reboot_required = true AND dry_run = false
+ORDER BY completed_at DESC NULLS LAST, created_at DESC
+LIMIT 1;
+
 -- name: UpdatePatchRunPackagesAffected :exec
 UPDATE patch_runs SET packages_affected = $2, updated_at = NOW() WHERE id = $1;
 
@@ -32,7 +49,7 @@ UPDATE patch_runs SET packages_affected = $2, updated_at = NOW() WHERE id = $1;
 DELETE FROM patch_runs WHERE id = $1;
 
 -- name: GetPatchRunByID :one
-SELECT pr.*, h.friendly_name AS host_friendly_name, h.hostname AS host_hostname, h.os_type AS host_os_type, h.package_manager AS host_package_manager, u.username AS triggered_by_username, au.username AS approved_by_username
+SELECT pr.*, h.friendly_name AS host_friendly_name, h.hostname AS host_hostname, h.os_type AS host_os_type, h.package_manager AS host_package_manager, u.username AS triggered_by_username, au.username AS approved_by_username, h.needs_reboot AS host_needs_reboot
 FROM patch_runs pr
 LEFT JOIN hosts h ON pr.host_id = h.id
 LEFT JOIN users u ON pr.triggered_by_user_id = u.id
@@ -316,12 +333,12 @@ SELECT * FROM patch_policies ORDER BY name ASC;
 SELECT * FROM patch_policies WHERE id = $1;
 
 -- name: CreatePatchPolicy :exec
-INSERT INTO patch_policies (id, name, description, patch_delay_type, delay_minutes, fixed_time_utc, timezone, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW());
+INSERT INTO patch_policies (id, name, description, patch_delay_type, delay_minutes, fixed_time_utc, timezone, auto_reboot, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW());
 
 -- name: UpdatePatchPolicy :exec
 UPDATE patch_policies
-SET name = $2, description = $3, patch_delay_type = $4, delay_minutes = $5, fixed_time_utc = $6, timezone = $7, updated_at = NOW()
+SET name = $2, description = $3, patch_delay_type = $4, delay_minutes = $5, fixed_time_utc = $6, timezone = $7, auto_reboot = $8, updated_at = NOW()
 WHERE id = $1;
 
 -- name: DeletePatchPolicy :exec
