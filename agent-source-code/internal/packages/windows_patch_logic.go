@@ -1156,7 +1156,7 @@ func (r *windowsPatchRun) run(runCtx, stopCtx context.Context) WindowsPatchResul
 		r.out("Nothing to install\n")
 	}
 	if res.RebootRequired {
-		r.out("\n[Restart required] A restart is required to finish installing updates. PatchMon does not restart the host.\n")
+		r.out("\n[Restart required] A restart is required to finish installing updates. PatchMon restarts the host only when the run has auto reboot enabled or someone uses Reboot now.\n")
 	}
 	res.Stage, res.ErrorMessage = finalWindowsStage(res.Items, r.runErrors, r.stopped(), r.req.DryRun)
 	r.post(r.items...)

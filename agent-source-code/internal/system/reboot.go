@@ -28,6 +28,9 @@ func (d *Detector) CheckRebootRequired() (bool, string) {
 	if isAlpine() {
 		return d.checkAlpineRebootRequired()
 	}
+	if runtime.GOOS == "freebsd" {
+		return d.checkFreeBSDRebootRequired()
+	}
 
 	runningKernel := d.getRunningKernel()
 	latestKernel := d.latestInstalledKernel(runningKernel)
@@ -98,12 +101,11 @@ $ErrorActionPreference = "SilentlyContinue"
 $reasons = @()
 
 # Windows Update RebootRequired
-$wu = Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired" -ErrorAction SilentlyContinue
-if ($wu) { $reasons += "Windows Update requires reboot" }
+# Test-Path, not Get-ItemProperty: a key without values still means a reboot is pending.
+if (Test-Path -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired") { $reasons += "Windows Update requires reboot" }
 
 # Component Based Servicing (CBS) reboot pending
-$cbs = Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending" -ErrorAction SilentlyContinue
-if ($cbs) { $reasons += "Component Based Servicing reboot pending" }
+if (Test-Path -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending") { $reasons += "Component Based Servicing reboot pending" }
 
 if ($reasons.Count -gt 0) {
   Write-Output ("REBOOT_REQUIRED:" + ($reasons -join "; "))
