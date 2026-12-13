@@ -141,10 +141,14 @@ func rebootAfterPatchRuns(patchRunID string, delay time.Duration) error {
 		}
 		time.Sleep(rebootWaitPoll)
 	}
+	reason := "Rebooting host on server request to finish a patch run"
+	if patchRunID == "" {
+		reason = "Rebooting host on server request"
+	}
 	logger.WithFields(map[string]interface{}{
 		"patch_run_id":  logutil.Sanitize(patchRunID),
 		"delay_seconds": int(delay.Seconds()),
-	}).Warn("Rebooting host on server request to finish a patch run")
+	}).Warn(reason)
 	if err := scheduleHostReboot(delay); err != nil {
 		clearHostReboot()
 		return err

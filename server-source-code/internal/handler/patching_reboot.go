@@ -40,8 +40,10 @@ func (h *PatchingHandler) WithAudit(a *store.AuditLogsStore) *PatchingHandler {
 	return h
 }
 
-// requestHostReboot sends reboot_host to the host's agent on behalf of a run that left it needing a restart.
-// The run is marked first so a run reboots its host at most once; the mark is undone if the send fails.
+// requestHostReboot sends reboot_host to the host's agent. With a runID it acts for the run that left
+// the host needing a restart: the run is marked first so it reboots its host at most once, and the mark
+// is undone if the send fails. With no runID the restart is needed for a reason outside PatchMon; the
+// agent ignores a second request while a reboot is already scheduled.
 func (h *PatchingHandler) requestHostReboot(ctx context.Context, host *models.Host, runID string, userID *string) error {
 	if !agentSupportsReboot(host.AgentVersion) {
 		return errRebootAgentTooOld
@@ -49,12 +51,14 @@ func (h *PatchingHandler) requestHostReboot(ctx context.Context, host *models.Ho
 	if h.registry == nil || !h.registry.IsConnected(host.ApiID) {
 		return errRebootAgentOffline
 	}
-	marked, err := h.patchRuns.MarkRebootRequested(ctx, runID, userID)
-	if err != nil {
-		return err
-	}
-	if !marked {
-		return errRebootAlreadyPending
+	if runID != "" {
+		marked, err := h.patchRuns.MarkRebootRequested(ctx, runID, userID)
+		if err != nil {
+			return err
+		}
+		if !marked {
+			return errRebootAlreadyPending
+		}
 	}
 	msg, err := json.Marshal(map[string]any{
 		"type":          "reboot_host",
@@ -65,8 +69,10 @@ func (h *PatchingHandler) requestHostReboot(ctx context.Context, host *models.Ho
 		err = h.registry.SendMessageWithTimeout(host.ApiID, websocket.TextMessage, msg, patchStreamWriteTimeout)
 	}
 	if err != nil {
-		if cErr := h.patchRuns.ClearRebootRequested(context.WithoutCancel(ctx), runID); cErr != nil {
-			h.log.Error("patching: failed to clear reboot request after send error", "patch_run_id", runID, "error", cErr)
+		if runID != "" {
+			if cErr := h.patchRuns.ClearRebootRequested(context.WithoutCancel(ctx), runID); cErr != nil {
+				h.log.Error("patching: failed to clear reboot request after send error", "patch_run_id", runID, "error", cErr)
+			}
 		}
 		return err
 	}
@@ -135,7 +141,8 @@ func (h *PatchingHandler) RebootRun(w http.ResponseWriter, r *http.Request) {
 	h.writeRebootResult(w, r, host, run.ID, h.requestHostReboot(r.Context(), host, run.ID, userIDPtr(r)))
 }
 
-// RebootHost handles POST /patching/hosts/{hostId}/reboot: reboot a host whose latest patch run left it needing a restart.
+// RebootHost handles POST /patching/hosts/{hostId}/reboot: reboot a host that needs a restart. The request is
+// tied to the latest patch run that left the host needing one; when no run did, the host is rebooted on its own.
 func (h *PatchingHandler) RebootHost(w http.ResponseWriter, r *http.Request) {
 	hostID := chi.URLParam(r, "hostId")
 	if !isValidPatchUUID(hostID) {
@@ -154,10 +161,6 @@ func (h *PatchingHandler) RebootHost(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.log.Error("patching: failed to find reboot-required run", "host_id", host.ID, "error", err)
 		JSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to load patch runs"})
-		return
-	}
-	if runID == "" {
-		JSON(w, http.StatusConflict, map[string]string{"error": "No patch run on this host needs a reboot"})
 		return
 	}
 	h.writeRebootResult(w, r, host, runID, h.requestHostReboot(r.Context(), host, runID, userIDPtr(r)))
