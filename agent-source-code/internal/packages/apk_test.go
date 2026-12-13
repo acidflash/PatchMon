@@ -522,7 +522,7 @@ func TestAPKSecDBFixesAndCache(t *testing.T) {
 	defer srv.Close()
 
 	now := time.Now()
-	db := &apkSecDB{logger: quietLogger(), client: srv.Client(), baseURL: srv.URL, cacheDir: t.TempDir(), cacheOwner: os.Getuid(), now: func() time.Time { return now }}
+	db := &apkSecDB{logger: quietLogger(), client: srv.Client(), baseURL: srv.URL, cacheDir: secdbCacheDir(t), cacheOwner: os.Getuid(), now: func() time.Time { return now }}
 
 	fixes := db.fixes(context.Background(), "v3.23", []string{"main", "community"})
 	slices.Sort(fixes["openssl"])
@@ -548,7 +548,7 @@ func TestAPKSecDBFixesAndCache(t *testing.T) {
 
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close()
-	empty := &apkSecDB{logger: quietLogger(), client: gone.Client(), baseURL: gone.URL, cacheDir: t.TempDir(), cacheOwner: os.Getuid(), now: time.Now}
+	empty := &apkSecDB{logger: quietLogger(), client: gone.Client(), baseURL: gone.URL, cacheDir: secdbCacheDir(t), cacheOwner: os.Getuid(), now: time.Now}
 	if got := empty.fixes(context.Background(), "v3.23", []string{"main"}); len(got) != 0 {
 		t.Errorf("unreachable secdb with no cache must yield nothing, got %v", got)
 	}
@@ -572,7 +572,7 @@ func TestAPKSecDBUntrustedCacheDir(t *testing.T) {
 		t.Error("a world-writable cache directory must not be written")
 	}
 
-	otherOwner := &apkSecDB{logger: quietLogger(), client: srv.Client(), baseURL: srv.URL, cacheDir: t.TempDir(), cacheOwner: os.Getuid() + 1, now: time.Now}
+	otherOwner := &apkSecDB{logger: quietLogger(), client: srv.Client(), baseURL: srv.URL, cacheDir: secdbCacheDir(t), cacheOwner: os.Getuid() + 1, now: time.Now}
 	if otherOwner.cacheDirTrusted() {
 		t.Error("a cache directory owned by another user must not be trusted")
 	}
@@ -635,7 +635,7 @@ func TestAPKSecDBBacksOffAfterFailure(t *testing.T) {
 	}))
 	defer srv.Close()
 	now := time.Now()
-	db := &apkSecDB{logger: quietLogger(), client: srv.Client(), baseURL: srv.URL, cacheDir: t.TempDir(), cacheOwner: os.Getuid(), now: func() time.Time { return now }}
+	db := &apkSecDB{logger: quietLogger(), client: srv.Client(), baseURL: srv.URL, cacheDir: secdbCacheDir(t), cacheOwner: os.Getuid(), now: func() time.Time { return now }}
 
 	db.fixes(context.Background(), "v3.23", []string{"main"})
 	db.fixes(context.Background(), "v3.23", []string{"main"})
@@ -663,7 +663,7 @@ func TestAPKSecDBCancelledFetchIsNotABackoff(t *testing.T) {
 		_, _ = io.WriteString(w, secdbMain)
 	}))
 	defer srv.Close()
-	db := &apkSecDB{logger: quietLogger(), client: srv.Client(), baseURL: srv.URL, cacheDir: t.TempDir(), cacheOwner: os.Getuid(), now: time.Now}
+	db := &apkSecDB{logger: quietLogger(), client: srv.Client(), baseURL: srv.URL, cacheDir: secdbCacheDir(t), cacheOwner: os.Getuid(), now: time.Now}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if got := db.fixes(ctx, "v3.23", []string{"main"}); len(got) != 0 {
@@ -718,4 +718,15 @@ func TestAcquireAPK(t *testing.T) {
 	default:
 	}
 	second()
+}
+
+// secdbCacheDir returns a temp dir the secdb cache trusts. t.TempDir follows the
+// umask, and with umask 002 the dir is group-writable, which the cache refuses.
+func secdbCacheDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
